@@ -3,7 +3,8 @@ title: "Antigravityで始めるガバナンスの効いたアプリ量産の仕�
 emoji: "🛡️"
 type: "tech"
 topics: ["googlecloud", "gcp", "firebase", "antigravity", "gemini"]
-published: false
+published: true
+published_at: 2026-12-02 08:45
 publication_name: google_cloud_jp
 ---
 
