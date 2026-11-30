@@ -298,7 +298,7 @@ Antigravity 側も「Firestore に書く → トリガーで動く」という�
 ##### 3) AI 時代のサプライチェーン対策（`pnpm` 7 日待機＋`esbuild` バンドル）
 
 AI エージェントは実装を急ぐあまり、見慣れない npm パッケージを気軽に足しがちです。
-パッケージ乗っ取りや `postinstall` スクリプト悪用のリスクを下げるため、パッケージ管理を `pnpm`（v12）に統一し、取得先も [Artifact Registry の npm リモートリポジトリ](https://cloud.google.com/artifact-registry/docs/repositories/remote-repos) 経由に一本化しました。[pnpm のサプライチェーン保護機能](https://pnpm.io/supply-chain-security) の設定は次のとおりです。
+パッケージ乗っ取りや `postinstall` スクリプト悪用のリスクを下げるため、パッケージ管理を `pnpm`（v12）に統一し、取得先も [Artifact Registry の npm リモートリポジトリ](https://docs.cloud.google.com/artifact-registry/docs/repositories/remote-repo?hl=ja) 経由に一本化しました。[pnpm のサプライチェーン保護機能](https://pnpm.io/supply-chain-security) の設定は次のとおりです。
 
 ```yaml:pnpm-workspace.yaml
 packages:
