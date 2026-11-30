@@ -185,28 +185,26 @@ Firebase では、1 つのプロジェクトの中でもアプリ単位でリソ
 
 | Tier | アプリの例 | 扱うデータ | 置き場所 | 公開までの流れ |
 | :--- | :--- | :--- | :--- | :--- |
-| Tier 0: セルフサービス | 社内リンク集、メモ共有、ニュース要約 | 社内一般（個人情報なし） | 共有プロジェクト | 非機密＋標準 Rules テンプレ＋外部送信・シークレットなしなら `self-service/` 登録で承認待ちゼロの自動反映（カスタム Rules・外部送信・シークレット・Tier 1 は `apps.yaml` でエンジニア確認） |
+| Tier 0: セルフサービス | 社内リンク集、メモ共有、ニュース要約 | 社内一般（個人情報なし） | 共有プロジェクト | 非機密＋標準 Rules テンプレ（または静的検査通過の社内限定 Rules）・通知 Webhook / 公開 RSS のみなら `self-service/` 登録で承認待ちゼロの自動反映（Tier 1・Webhook 以外の外部 API キー・未許可外部送信は `apps.yaml` でエンジニア確認） |
 | Tier 1: 軽いレビュー | 部署内の申請・承認フロー | 社員名・メールアドレス程度 | 共有プロジェクト | Tier 0 に専用 Storage バケットを追加。エンジニアが Rules と IAM を確認 |
 | Tier 2: スコープ外（エンジニア伴走） | 経費精算、顧客・金銭データ | 金額・領収書・口座情報など | 専用プロジェクト | 本仕組みの対象外。専用プロジェクトへ切り出し、エンジニア伴走で構築（必要に応じて Cloud Run＋IAP 等を併用） |
 
 共有プロジェクトに載せるアプリの一覧とライフサイクルは、リポジトリ内の `platform/catalog/`（標準 Tier 0 は `self-service/<app>.yaml`、エンジニア確認対象は `apps.yaml`）で管理します。
 
-```yaml:platform/catalog/apps.yaml
-apps:
-  news-watcher:
-    display_name: News Watcher
-    description: 社内のニュースチャンネルに、業務に必要な情報を自動で集めて共有する
-    tier: 0
-    department: corp-planning
-    data_class: internal
-    handles_pii: false
-    rules_template: custom       # custom は apps.yaml でエンジニア確認（標準テンプレ＆外部送信なしなら self-service/ で自動反映）
-    external_egress: [rss-feeds-https, slack-webhook-general]
-    budget_jpy: 5000
-    owners: [group:fga-news-watcher-owners@example.com]
-    admins: [owner@example.com]
-    expires: "2027-03-31"
-    secrets: [slack-webhook-general]
+```yaml:platform/catalog/self-service/news-watcher.yaml
+display_name: News Watcher
+description: 社内のニュースチャンネルに、業務に必要な情報を自動で集めて共有する
+tier: 0
+department: corp-planning
+data_class: internal
+handles_pii: false
+rules_template: custom       # 標準テンプレ、または静的検査を通過した社内限定 Rules なら self-service/ で自動反映
+external_egress: [rss-feeds-https, slack-webhook-general]
+budget_jpy: 5000
+owners: [group:fga-news-watcher-owners@example.com]
+admins: [owner@example.com]
+expires: "2027-03-31"
+secrets: [slack-webhook-general]
 ```
 
 ここに 1 エントリ追加して Terraform を実行すると、専用 DB・TTL 設定（`ttl_collections` 指定時）・Hosting サイト・制限付き API キー・実行 SA・シークレット定義・Security Rules・初期 admin ドキュメントが一括で作成されます。
@@ -216,15 +214,15 @@ apps:
 
 AI への指示（Skill）だけでは出力のブレをゼロにできません。規約から外れた変更が出ても、権限・ビルド構成・監査の側で食い止められるよう次の 4 つを組み込んでいます。
 
-##### 1) Security Rules は Terraform 専用、標準パターンなら承認待ちゼロ
+##### 1) Security Rules は Terraform 専用、標準パターンや静的検査通過なら承認待ちゼロ
 
 共有プロジェクトでは、[Firestore Security Rules](https://firebase.google.com/docs/firestore/security/get-started) の反映権限（`firebaserules.admin`）をアプリ単位ではなくプロジェクト全体にしか付与できません。
 アプリのデプロイ用 SA に Rules 反映権限を渡してしまうと、アプリ A の経路からアプリ B の DB を全開放できてしまいます。そこで反映経路を分けたうえで、「DB 作成のたびにエンジニア承認待ちになる」承認地獄を避けるため、標準パターンは自動反映し、例外だけレビューする仕組みにしました。
 
 - 画面・関数・インデックス: [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation)（WIF）経由で鍵なし認証する最小権限デプロイ SA（`fga-deployer`）を使い、GitHub Actions（`deploy.yml` の `apps` ジョブ）から `hosting`・`functions`・`firestore:indexes` だけを反映します。ローカル PC には本番デプロイ権限を置かず、`fga-deployer` にも Rules 反映・DB の直接作成・プロジェクト IAM 変更・シークレット値の読み取り権限を付与しません（DB 作成は下の Terraform 経路で安全に自動化します）。
 - DB 作成・Security Rules（Terraform 専用・2 レーン切り分け）: PR 時に `ci.yml` と `platform/policies/check.mjs`（`pnpm policy`）で規約検査とデータ取り扱い警告コメントを行い、マージ後は WIF 経由の `deploy.yml` が `terraform-sa` で DB と Rules を反映します。
-  - **自動反映レーン**（承認待ちなし）: Tier 0・非機密（`handles_pii: false`）で、標準 Rules テンプレート（`internal-team-collab` / `internal-author-only`）を使い、外部送信・シークレットを持たないアプリは `platform/catalog/self-service/<app>.yaml`（CODEOWNERS 除外対象）に登録します。マージ後は `plan-guard.mjs` が「セルフサービスアプリのテナント作成・更新だけの plan か」を機械検証したうえで、承認待ちなしで DB・Rules 払い出しとデプロイまで自動反映します。
-  - **エンジニア確認レーン**（例外のみ）: カスタム Rules（`rules_template: custom`）、外部送信や通知 Webhook・外部 API キー（`secrets` / `external_egress`）、あるいは Tier 1（個人情報あり）を含むアプリは `platform/catalog/apps.yaml`（CODEOWNERS 対象）に登録し、PR レビューおよび GitHub Environment `platform` での `terraform plan` 承認を必須にします。カスタム Rules についても `check.mjs` が `email_verified`＋社内ドメイン検証・全 `allow` 句のガード必須を機械検査します。
+  - **自動反映レーン**（承認待ちなし）: Tier 0・非機密（`handles_pii: false`）で、標準 Rules テンプレート（`internal-team-collab` / `internal-author-only`）または厳格な静的検査（`email_verified`＋社内ドメイン検証・末尾デフォルト拒否・全 `allow` 句のガード必須）を通過した社内限定 `firestore.rules` を使い、シークレットは通知用 Webhook のみ・外部送信は事前許可済み（公開 RSS / 通知 Webhook、`safeFetch.ts` 経由）のみに収まるアプリは `platform/catalog/self-service/<app>.yaml`（CODEOWNERS 除外対象）に登録します。マージ後は `plan-guard.mjs` が「セルフサービスアプリのテナント作成・更新だけの plan か」を機械検証したうえで、承認待ちなしで DB・Rules 払い出しとデプロイまで自動反映します。
+  - **エンジニア確認レーン**（例外のみ）: Tier 1（個人情報あり）、Webhook 以外の外部 API キーや認証トークン、事前許可外の外部送信、あるいは `safeFetch.ts` を通さない直接 `fetch()` を含むアプリは `platform/catalog/apps.yaml`（CODEOWNERS 対象）に登録し、PR レビューおよび GitHub Environment `platform` での `terraform plan` 承認を必須にします。
 
 全 Tier 共通のルールとして、Hosting の静的ファイル（HTML・JS）には機密情報を置かず、社内ドメインの認証済みユーザーだけを許可する Security Rules を通じて Firestore からデータを取得する構成にしています。
 
@@ -357,13 +355,13 @@ Cloud Functions をデプロイすると、Google Cloud 側の Cloud Build が `
 1. **データ分類確認**: 個人情報・社外秘・外部送信・保持期間（TTL）を確認し、機密データは Tier 1 / 2 へ誘導
 2. **規約準拠の生成**: `self-service/<app>.yaml`（標準 Tier 0）または `apps.yaml` への登録と、`apps/<app>/`（HTTP 関数ゼロ・`esbuild` 1 ファイルバンドル）を生成
 3. **ローカル検証**: 本番未接続の [Firebase Local Emulator Suite](https://firebase.google.com/docs/emulator-suite)（`--project demo-<app>`）と `pnpm policy`・単体テストで動作確認し、画面を見ながら日本語で微調整
-4. **PR → 自動反映**: PR に CI が警告コメントとレーン判定を投稿。標準 Tier 0（`self-service/`）ならマージ後に `plan-guard.mjs` 検証を経て承認待ちなしで DB 払い出し〜デプロイまで完了（例外のみ `apps.yaml` の CODEOWNERS＋`plan` 承認）
+4. **PR → 自動反映**: PR に CI が警告コメントとレーン判定を投稿。非機密かつ静的検査を通過した Tier 0 アプリ（`self-service/` 登録）ならマージ後に `plan-guard.mjs` 検証を経て承認待ちなしで DB 払い出し〜デプロイまで完了（Tier 1・Webhook 以外の外部 API キー・未許可外部送信などの例外のみ `apps.yaml` の CODEOWNERS＋`plan` 承認）
 
 ---
 
 ## 実例: サンプルアプリ `news-watcher`
 
-リポジトリには、最初のサンプルアプリとして `news-watcher` を同梱しています。チームで追いかけたい公式ブログなどの RSS / Atom フィードを自動収集し、東京リージョンの Vertex AI（Gemini）で関連度採点・3 行要約して Slack に共有できる社内ニュース監視アプリです（カスタム Rules・外部通信ありのため `apps.yaml` のエンジニア確認レーンに配置）。
+リポジトリには、最初のサンプルアプリとして `news-watcher` を同梱しています。チームで追いかけたい公式ブログなどの RSS / Atom フィードを自動収集し、東京リージョンの Vertex AI（Gemini）で関連度採点・3 行要約して Slack に共有できる社内ニュース監視アプリです（秘匿情報を含まず、静的検査通過の社内限定 Rules・公開 RSS 取得・通知用 Slack Webhook のみで構成されているため、`self-service/news-watcher.yaml` の承認なし自動反映レーンで運用します）。
 
 ![サンプルアプリ news-watcher: HTTP 関数ゼロの Gemini 連携構成](/images/03_news_watcher_arch.png)
 
