@@ -2,13 +2,13 @@
 title: "Antigravityで始めるガバナンスの効いたアプリ量産の仕組み"
 emoji: "🛡️"
 type: "tech"
-topics: ["googlecloud", "gcp", "firebase", "antigravity", "gemini"]
+topics: ["googlecloud", "adventcalendar", "firebase", "antigravity", "gemini"]
 published: true
 published_at: 2026-12-02 08:45
 publication_name: google_cloud_jp
 ---
 
-この記事は「2026 Google Cloud Japan Advent Calendar」2日目の記事です。
+この記事は [Google Cloud Japan Advent Calendar 2026](https://zenn.dev/google_cloud_jp/articles/gcj-advent-calendar-2026) の 2 日目の記事です。
 Google Cloud Japan でカスタマーエンジニアをしている 海沼玲史(@reizist) です。
 
 本記事は、Antigravity を使ってガバナンスを効かせたアプリ量産体制を構築する方法を具体例と共にまとめたものです。主目的としては人間の手で人間に向けて書いているものなので読んでいただけると嬉しいですが、生成 AI に読ませればそのまま環境構築できる仕立てになっていますので、必要に応じて記事リンクを AI に共有して進めてみてください。
@@ -408,6 +408,8 @@ Cloud Functions をデプロイすると、Google Cloud 側の Cloud Build が `
 
 今後エンジニアは作ること自体が仕事なのではなく、少なくとも 2027 年中あたりは **生成 AI が作った成果物が継続的に運用可能な仕組みを提供する／生産性を高める** 振る舞いへの需要が高まるでしょう。
 Firebase / Antigravity を使った環境構築、是非検討してみてください。
+
+明日以降の [Google Cloud Japan Advent Calendar 2026](https://zenn.dev/google_cloud_jp/articles/gcj-advent-calendar-2026) も、ぜひお楽しみに！
 
 ---
 
